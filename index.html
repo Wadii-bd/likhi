@@ -475,6 +475,20 @@ body.dark .dmain .dbtn{color:#F7F3E8;background:rgba(247,243,232,.06);border-col
 #gate .gok:disabled{opacity:.6}
 #gate .gfoot{text-align:center;color:#8a8f8c;font-size:12px;margin:14px 0 0}
 @media (max-width:560px){ #gate .gcontact{flex-direction:column} #gate .gqr{display:none} #gate .gbox{padding:20px 16px 14px} }
+
+/* 2.0.2 pointer while writing (the eraser keeps its own circle) */
+body[data-cursor="dot"]:not(.tool-hand):not(.tool-eraser) #overlay{cursor:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12'%3E%3Ccircle cx='6' cy='6' r='3.2' fill='%23111' stroke='%23fff' stroke-width='1.6'/%3E%3C/svg%3E") 6 6,crosshair}
+body[data-cursor="arrow"]:not(.tool-hand):not(.tool-eraser) #overlay{cursor:default}
+body[data-cursor="none"]:not(.tool-hand) #overlay{cursor:none}
+
+/* 2.0.2 full-screen board + auto-hiding top bar */
+#brand{transition:transform .25s ease,opacity .25s ease}
+body.bar-hidden #brand{transform:translateY(calc(-100% - 20px));opacity:0;pointer-events:none}
+#barTab{display:none;left:14px;top:0;width:44px;height:24px;border-radius:0 0 10px 10px;border-top:0;padding:0;align-items:center;justify-content:center;cursor:pointer;z-index:31;color:var(--ui-text,#222)}
+body.autohide #barTab,body.focus #barTab{display:flex}
+body:not(.bar-hidden).autohide #barTab{top:auto;bottom:auto;transform:translateY(-100px)}
+body.focus:not(.bar-hidden) #barTab{transform:none;top:66px}
+body.focus #brand{left:14px}
 </style>
 </head>
 <body class="dock-bottom tool-pen">
@@ -554,7 +568,7 @@ function luminance(hex) { const [r, g, b] = hexToRgb(hex); return (0.2126 * r + 
 const isDark = hex => luminance(hex) < 0.45;
 
 // ---------- constants ----------
-const APP_VERSION = '2.0.1', APP_VERSION_NAME = 'v2026.11 (2.0.1)', APP_BUILD = '2026-11-25';
+const APP_VERSION = '2.0.2', APP_VERSION_NAME = 'v2026.12 (2.0.2)', APP_BUILD = '2026-12-15', APP_LABEL = 'Stable 1.0', APP_FULL = APP_LABEL + ' · ' + APP_VERSION_NAME;
 const APP_CREDITS = { by: 'Nayeem Abrar Wadi', tagline: 'Likhi, Shikhi, Shekhai',
   bio: 'Likhi was imagined and built by <b>Nayeem Abrar Wadi</b>, a student at Notre Dame College, Dhaka, so that every teacher can have a smooth, free digital board, with no subscriptions and no ads.',
   help: 'Built with help from Claude Opus 5.5' };
@@ -564,6 +578,7 @@ const PENS = {
   hl:     { name: 'Fluorescent', icon: 'Highlighter',color: '#F2C94C', w: 24 },
   ink:    { name: 'Ink brush',   icon: 'Paintbrush', color: '#111111', w: 9 },
   bamboo: { name: 'Bamboo brush',icon: 'PenTool',    color: '#111111', w: 12 },
+  cbrush: { name: 'Chinese brush',icon: 'Brush',     color: '#111111', w: 16 },
   chalk:  { name: 'Chalk',       icon: 'Pencil',     color: '#333333', w: 7 },
   tex:    { name: 'Texture pen', icon: 'Stamp',      color: '#E53950', w: 16, tex: 'star' },
   magic:  { name: 'Magic pen',   icon: 'Sparkles',   color: '#E53935', w: 7 }
@@ -588,7 +603,7 @@ const App = {
   presets: LS.get('presets', DEFAULT_PRESETS.slice()),
   eraser: LS.get('eraser', { mode: 'point', size: 28 }),
   laser: Object.assign({ color: '#FF2D2D', w: 6, stay: 3 }, LS.get('laser', {})),
-  settings: Object.assign({ smoothing: 2, palm: true, penOnly: false, dark: false, dock: 'bottom', sound: false, volume: 0.6, start: 'dashboard', pressure: true, fileAutosave: true, bigTools: false, uiScale: 1, largeRoom: false, handErase: false, handSize: 40, autoBackup: false, perf: false, newBg: { color: '#FFFFFF', pattern: 'none' } }, LS.get('settings', {})),
+  settings: Object.assign({ smoothing: 2, palm: true, penOnly: false, dark: false, dock: 'bottom', sound: false, volume: 0.6, start: 'dashboard', pressure: true, fileAutosave: true, bigTools: false, uiScale: 1, largeRoom: false, handErase: false, handSize: 40, autoBackup: false, fastInk: false, cursor: 'cross', autoHideBar: false, boardSize: 'big', compassMark: true, perf: false, newBg: { color: '#FFFFFF', pattern: 'none' } }, LS.get('settings', {})),
   views: new Map(),
   dirtyScene: true, dirtyBg: true, dirtyOverlay: true,
   listeners: {}
@@ -720,6 +735,7 @@ function strokeGeom(o) {
   if (o.pv && (o.pen === 'hard' || o.pen === 'hl')) { const b = new Path2D(), c = new Path2D(); varWidthPath(b, c, p); g.fill = b; g.fill2 = o.pen === 'hl' ? null : c; return g; }
   switch (o.pen) {
     case 'ink': { const b = new Path2D(), c = new Path2D(); varWidthPath(b, c, p); g.fill = b; g.fill2 = c; break; }
+    case 'cbrush': Object.assign(g, brushGeom(o)); break;
     case 'bamboo': { const f = new Path2D(); nibPath(f, p); g.fill = f; const s = new Path2D(); pathSmooth(s, p); g.stroke = s; g.lw = Math.max(1, o.w * 0.16); break; }
     case 'tex': { const f = new Path2D(); stampsPath(f, o); g.fill = f; break; }
     case 'magic': g.chunks = rainbowChunks(p, o.h0 || 0); break;
@@ -741,6 +757,7 @@ function drawStroke(ctx, o, noCache) {
     for (const ch of g.chunks) { ctx.strokeStyle = ch.c; ctx.stroke(ch.path); }
   } else {
     ctx.fillStyle = color; ctx.strokeStyle = color;
+    if (o.pen === 'cbrush') { drawBrush(ctx, o, g, noCache); ctx.restore(); return; }
     if (g.fill) ctx.fill(g.fill);
     if (g.fill2) ctx.fill(g.fill2);
     if (g.stroke) { ctx.lineWidth = g.lw; ctx.stroke(g.stroke); }
@@ -807,6 +824,51 @@ function polySmooth(ctx, a, cont) {
   if (cont) ctx.lineTo(a[0], a[1]); else ctx.moveTo(a[0], a[1]);
   for (let i = 1; i < n - 1; i++) ctx.quadraticCurveTo(a[i * 2], a[i * 2 + 1], (a[i * 2] + a[i * 2 + 2]) / 2, (a[i * 2 + 1] + a[i * 2 + 3]) / 2);
   if (n > 1) ctx.lineTo(a[(n - 1) * 2], a[(n - 1) * 2 + 1]);
+}
+
+// ---- Chinese brush (毛笔): a full ink body; where the brush moved fast (the line got thinner) thin dry streaks
+// (飞白) are cut out inside the stroke. The cutting happens on the stroke's own small layer, so nothing
+// underneath is touched. That layer is kept and reused until the zoom changes.
+function brushGeom(o) {
+  const p = o.p, n = p.length / 3, W = o.w || 10, rnd = rng(((o.sd || hashStr(o.id || 'b')) >>> 0) + 17);
+  const dry = i => clamp((0.8 - p[i * 3 + 2] / W) / 0.45, 0, 1);
+  const b = new Path2D(), c = new Path2D(); varWidthPath(b, c, p);
+  const cuts = new Path2D(); let anyDry = false;
+  const L = 6;
+  for (let k = 0; k < L; k++) {
+    const f = (k + 0.5) / L - 0.5, edge = Math.abs(f) * 2;   // 0 in the middle, ~1 at the edges
+    let run = 0;
+    for (let i = 1; i < n; i++) {
+      const d = dry(i);
+      if (run > 0) {
+        const i0 = Math.max(0, i - 1), i1 = Math.min(n - 1, i + 1), dx = p[i1 * 3] - p[i0 * 3], dy = p[i1 * 3 + 1] - p[i0 * 3 + 1], Ln = Math.hypot(dx, dy) || 1;
+        const off = f * p[i * 3 + 2]; cuts.lineTo(p[i * 3] - dy / Ln * off, p[i * 3 + 1] + dx / Ln * off); run--; continue;
+      }
+      if (d > 0.12 && rnd() < d * (0.18 + edge * 0.35)) {
+        const i1 = Math.min(n - 1, i + 1), dx = p[i1 * 3] - p[(i - 1) * 3], dy = p[i1 * 3 + 1] - p[(i - 1) * 3 + 1], Ln = Math.hypot(dx, dy) || 1, off = f * p[i * 3 + 2];
+        cuts.moveTo(p[i * 3] - dy / Ln * off, p[i * 3 + 1] + dx / Ln * off); run = 1 + Math.floor(rnd() * (2 + 4 * d)); anyDry = true;
+      }
+    }
+  }
+  const avgW = p.reduce((a, v, i) => i % 3 === 2 ? a + v : a, 0) / n;
+  return { fill: b, fill2: c, cuts: anyDry ? cuts : null, cutW: Math.max(0.5, avgW / L * 0.5) };
+}
+const brushLayers = new WeakMap();
+function drawBrush(ctx, o, g, noCache) {
+  if (!g.cuts) { ctx.fill(g.fill); ctx.fill(g.fill2); return; }
+  const m = ctx.getTransform(), s = Math.hypot(m.a, m.b);
+  if (Math.abs(m.b) > 1e-6 || Math.abs(m.c) > 1e-6) { ctx.fill(g.fill); ctx.fill(g.fill2); return; }   // rotated view: no streaks
+  const bb = bbox(o), pad = 2, x0 = bb.x0 - pad, y0 = bb.y0 - pad, k = Math.min(s, 4096 / Math.max(1, bb.x1 - bb.x0 + 2 * pad), 4096 / Math.max(1, bb.y1 - bb.y0 + 2 * pad));
+  let L = noCache ? null : brushLayers.get(o);
+  if (!L || Math.abs(L.k - k) > 1e-3 || L.color !== o.c) {
+    const cw = Math.max(1, Math.ceil((bb.x1 - bb.x0 + 2 * pad) * k)), ch = Math.max(1, Math.ceil((bb.y1 - bb.y0 + 2 * pad) * k));
+    const cv = document.createElement('canvas'); cv.width = cw; cv.height = ch; const q = cv.getContext('2d');
+    q.setTransform(k, 0, 0, k, -x0 * k, -y0 * k); q.fillStyle = o.c; q.fill(g.fill); q.fill(g.fill2);
+    q.globalCompositeOperation = 'destination-out'; q.lineCap = 'round'; q.lineWidth = g.cutW; q.strokeStyle = '#000'; q.stroke(g.cuts);
+    L = { cv, k, color: o.c }; if (!noCache) brushLayers.set(o, L);
+  }
+  ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.imageSmoothingEnabled = true;
+  ctx.drawImage(L.cv, m.a * x0 + m.e, m.d * y0 + m.f, L.cv.width * s / L.k, L.cv.height * s / L.k); ctx.restore();
 }
 
 // bamboo / calligraphy: flat nib at 45 degrees swept along the path (every quad wound the same way)
@@ -1005,6 +1067,8 @@ function resize() {
 }
 
 function insets() {
+  // 2.0.2: by default the board fills the window and the bars float over its edges (no wasted border)
+  if (App.settings.boardSize !== 'room' || document.body.classList.contains('focus')) return { top: 0, bottom: 0, left: 0, right: 0 };
   const d = App.settings.dock, small = VW <= 760, big = small ? 60 : 78, side = small ? 8 : 16;
   const shortLand = VH <= 520 && VW >= 700;
   const top = shortLand ? 58 : VW <= 900 ? (small ? 104 : 116) : 64;
@@ -1085,9 +1149,11 @@ function renderBg() {
     const w = visibleWorld(); drawPattern(c, bg, v, w.x0, w.y0, w.x1, w.y1, DPR, { x: PAGE_W / 2, y: PAGE_H / 2 });
     if (p.bgImg) { applyWorld(c); drawBgImage(c, p); c.setTransform(1, 0, 0, 1, 0, 0); }
   } else {
-    c.fillStyle = desk; c.fillRect(0, 0, cvBg.width, cvBg.height);
+    // around the page: the board's own colour (no grey frame, no shadow) unless "Leave room for toolbars" is chosen
+    const seamless = App.settings.boardSize !== 'room' || document.body.classList.contains('focus');
+    c.fillStyle = seamless ? bg.color : desk; c.fillRect(0, 0, cvBg.width, cvBg.height);
     const x = v.x * DPR, y = v.y * DPR, w = PAGE_W * v.zoom * DPR, h = PAGE_H * v.zoom * DPR;
-    c.save(); c.shadowColor = 'rgba(0,0,0,0.22)'; c.shadowBlur = 18 * DPR; c.shadowOffsetY = 3 * DPR;
+    c.save(); if (!seamless) { c.shadowColor = 'rgba(0,0,0,0.22)'; c.shadowBlur = 18 * DPR; c.shadowOffsetY = 3 * DPR; }
     c.fillStyle = bg.color; c.fillRect(x, y, w, h); c.restore();
     drawPattern(c, bg, v, 0, 0, PAGE_W, PAGE_H, DPR, { x: PAGE_W / 2, y: PAGE_H / 2 });
     if (p.bgImg) { applyWorld(c); c.save(); c.beginPath(); c.rect(0, 0, PAGE_W, PAGE_H); c.clip(); drawBgImage(c, p); c.restore(); c.setTransform(1, 0, 0, 1, 0, 0); }
@@ -1194,19 +1260,29 @@ function startStroke(e) {
   const w0 = pref.w, usesPressure = App.settings.pressure && e.pointerType === 'pen' && e.pressure > 0 && e.pressure !== 0.5;
   const s = {
     pen, c: pref.color, w: w0, tex: pref.tex, ptype: e.pointerType, usesPressure,
-    pts: [x, y, startWidth(pen, w0, e)], sx: x, sy: y, rx: x, ry: y, t: e.timeStamp, wc: startWidth(pen, w0, e), pred: null,
+    pts: [x, y, startWidth(pen, w0, e)], sx: x, sy: y, rx: x, ry: y, t: e.timeStamp, wc: pen === 'cbrush' ? w0 * 1.15 : startWidth(pen, w0, e), pred: null,
     h0: pen === 'magic' ? Math.floor(Math.random() * 600) : 0, snap, sd: (Math.random() * 4e9) >>> 0
   };
   s.snd = typeof penSoundStart === 'function' ? penSoundStart(pen) : null;
-  live.set(e.pointerId, s); schedule();
+  live.set(e.pointerId, s); penStats.started++; schedule();
 }
 function startWidth(pen, w, e) {
   if (App.settings.pressure && e.pointerType === 'pen' && e.pressure > 0 && e.pressure !== 0.5 && (pen === 'hard' || pen === 'chalk' || pen === 'hl')) return w * (0.35 + e.pressure * 1.1);
   if (pen === 'ink') return w * (e.pointerType === 'pen' && e.pressure > 0 ? 0.3 + e.pressure : 0.45);
+  if (pen === 'cbrush') return w * 0.85;   // the brush lands, then swells as it is pressed (see wc below)
   if (pen === 'bamboo' && e.pointerType === 'pen' && e.pressure > 0 && e.pressure !== 0.5) return w * (0.5 + e.pressure * 0.8);
   return w;
 }
 
+// stylus pens and tablets (many tablets report themselves as a mouse) get a steady tip: only the smoothed line is shown
+const steadyTip = s => (s.ptype === 'pen' || s.ptype === 'mouse') && !App.settings.fastInk;
+// tablets send noisy pressure, and 0 as the pen lifts: smooth it, and ignore the lift reading
+function penPressure(s, e) {
+  let pr = e.pressure;
+  if (!(pr > 0.02)) pr = s.pr ?? 0.5;
+  s.pr = s.pr === undefined ? pr : s.pr + (pr - s.pr) * 0.25;
+  return s.pr;
+}
 function addPoint(s, e) {
   let [rx, ry] = toWorld(e.clientX, e.clientY);
   if (s.snap) [rx, ry] = applySnap(s.snap, rx, ry, s.w);
@@ -1215,33 +1291,41 @@ function addPoint(s, e) {
   const x = s.sx + (rx - s.sx) * a, y = s.sy + (ry - s.sy) * a;
   const n = s.pts.length, lx = s.pts[n - 3], ly = s.pts[n - 2], d = Math.hypot(x - lx, y - ly);
   const z = view().zoom;
-  if (d * z < 0.75) return;
+  if (d * z < (s.ptype === 'touch' ? 0.75 : 1.2)) return;     // skip tiny 1-pixel hand wobbles from high-resolution tablets
   s.sx = x; s.sy = y;
   let w = s.w;
   if (s.pen === 'ink') {
     const dt = Math.max(1, e.timeStamp - s.t), v = (d * z) / dt; // screen px per ms
-    let target = s.usesPressure ? s.w * (0.25 + e.pressure * 1.15) : s.w * clamp(1.3 - v * 0.42, 0.32, 1.3);
-    s.wc += (target - s.wc) * 0.28; w = s.wc;
+    let target = s.usesPressure ? s.w * (0.25 + penPressure(s, e) * 1.15) : s.w * clamp(1.3 - v * 0.42, 0.32, 1.3);
+    s.wc += (target - s.wc) * 0.22; w = s.wc;
+  } else if (s.pen === 'cbrush') {
+    // Chinese brush: press harder = fatter, faster = thinner (and drier)
+    const dt = Math.max(1, e.timeStamp - s.t), v = (d * z) / dt; s.v = (s.v ?? v) * 0.7 + v * 0.3;
+    const target = s.usesPressure ? s.w * (0.18 + penPressure(s, e) * 1.3) * clamp(1.15 - s.v * 0.25, 0.55, 1.15) : s.w * clamp(1.3 - s.v * 0.55, 0.22, 1.3);
+    s.wc += (target - s.wc) * 0.2; w = s.wc;
   } else if (s.pen === 'bamboo' && s.usesPressure) {
-    s.wc += (s.w * (0.5 + e.pressure * 0.8) - s.wc) * 0.3; w = s.wc;
+    s.wc += (s.w * (0.5 + penPressure(s, e) * 0.8) - s.wc) * 0.22; w = s.wc;
   } else if (s.usesPressure && (s.pen === 'hard' || s.pen === 'chalk' || s.pen === 'hl')) {
-    s.wc += (s.w * (0.35 + e.pressure * 1.1) - s.wc) * 0.35; w = s.wc; s.pv = 1;
+    s.wc += (s.w * (0.35 + penPressure(s, e) * 1.1) - s.wc) * 0.22; w = s.wc; s.pv = 1;
   }
   if (s.snd) penSoundUpdate(s.snd, (d * z) / Math.max(1, e.timeStamp - s.t), x - lx, y - ly);
   s.t = e.timeStamp;
   s.pts.push(x, y, w);
 }
 
+const penStats = { started: 0, saved: 0, cancelled: 0, lost: 0 };   // Settings → Developer → Pen test
 function finishStroke(id, cancel) {
   const s = live.get(id); live.delete(id); if (!s) return;
   if (s.snd) penSoundStop(s.snd);
   if (s.laser) { s.laser.end = now(); laserActive = now(); schedule(); return; }
-  if (cancel) { invalidate(); return; }
+  if (cancel) { penStats.cancelled++; invalidate(); return; }
+  penStats.saved++;
   let p = s.pts;
   // reach the lift point exactly
   const n = p.length / 3, lx = p[(n - 1) * 3], ly = p[(n - 1) * 3 + 1];
   if (Math.hypot(s.rx - lx, s.ry - ly) * view().zoom > 0.75) p.push(s.rx, s.ry, p[(n - 1) * 3 + 2]);
   if (s.pen === 'ink') taper(p);
+  else if (s.pen === 'cbrush') brushTail(p, s.v || 0, view().zoom);
   else if (s.pen !== 'bamboo' && s.pen !== 'chalk' && !s.pv) p = simplify(p, 0.3 / view().zoom);
   for (let i = 0; i < p.length; i++) p[i] = r1(p[i]);
   let o = { t: 's', id: uid(), pen: s.pen, c: s.c, w: s.w, p };
@@ -1257,6 +1341,17 @@ function finishStroke(id, cancel) {
   commit(() => setObjects([...curPage().objects, o]));
   App.quietScene = false;
   appendToScene(o); App.dirtyOverlay = true; schedule();
+}
+// Chinese brush: the stroke ends in a sharp point; a quick flick leaves a longer, thinner tail
+function brushTail(p, v, z) {
+  const n = p.length / 3;
+  if (n >= 2 && v > 0.6) {
+    const ax = p[(n - 2) * 3], ay = p[(n - 2) * 3 + 1], bx = p[(n - 1) * 3], by = p[(n - 1) * 3 + 1], L = Math.hypot(bx - ax, by - ay) || 1;
+    const ext = Math.min(80, v * 22) / z, w = p[(n - 1) * 3 + 2];
+    for (let k = 1; k <= 3; k++) p.push(bx + (bx - ax) / L * ext * k / 3, by + (by - ay) / L * ext * k / 3, w * (1 - k / 3.4));
+  }
+  const m = p.length / 3, k = Math.min(10, m - 1);
+  for (let i = 0; i < k; i++) { const j = m - 1 - i; p[j * 3 + 2] *= 0.08 + 0.92 * Math.pow(i / k, 0.8); }
 }
 function taper(p) {
   const n = p.length / 3, k = Math.min(6, n - 1);
@@ -1283,9 +1378,12 @@ function drawLive(c) {
   for (const s of live.values()) {
     if (s.laser) continue;
     let p = s.pts;
-    // show the stroke up to the real finger position (+ prediction) so it never feels behind
-    const extra = [s.rx, s.ry]; if (s.pred) extra.push(...s.pred);
-    const lw = p[p.length - 1]; p = p.concat(...chunk3(extra, lw));
+    // fingers and mice: show the line up to the real position (+ a guess ahead) so it never feels behind.
+    // stylus / tablet pens: only the smoothed line — their raw and guessed points wobble and make the tip "dance".
+    if (!steadyTip(s)) {
+      const extra = [s.rx, s.ry]; if (s.pred) extra.push(...s.pred);
+      const lw = p[p.length - 1]; p = p.concat(...chunk3(extra, lw));
+    }
     const o = { t: 's', pen: s.pen, c: s.c, w: s.w, p, tex: s.tex, h0: s.h0, sd: s.sd, pv: s.pv };
     drawStroke(c, o, true);
   }
@@ -1353,6 +1451,8 @@ function onDown(e) {
 }
 function onMove(e) {
   if (rejected.has(e.pointerId)) return;
+  // a pen or mouse moving with nothing pressed means the "lifted" signal was missed: stop whatever was going on
+  if (e.pointerType !== 'touch' && e.buttons === 0 && isActivePointer(e.pointerId)) { penStats.lost++; endPointer(e); return; }
   if (e.pointerType === 'pen') lastPenTime = now();
   hover = { x: e.clientX, y: e.clientY };
   if (typeof handEraseMove === 'function' && handEraseMove(e)) return;
@@ -1367,7 +1467,7 @@ function onMove(e) {
     if (s.laser) { for (const ev of (evs.length ? evs : [e])) { const [x, y] = toWorld(ev.clientX, ev.clientY); s.laser.pts.push(x, y, now()); } laserActive = now(); schedule(); return; }
     for (const ev of (evs.length ? evs : [e])) addPoint(s, ev);
     s.pred = null;
-    if (e.getPredictedEvents) { const pr = e.getPredictedEvents(); if (pr.length) { const q = pr[pr.length - 1]; const [px, py] = toWorld(q.clientX, q.clientY); s.pred = [px, py]; } }
+    if (e.getPredictedEvents && !steadyTip(s)) { const pr = e.getPredictedEvents(); if (pr.length) { const q = pr[pr.length - 1]; const [px, py] = toWorld(q.clientX, q.clientY); s.pred = [px, py]; } }
     schedule(); return;
   }
   if (App.tool === 'eraser' || (erasing && erasing.id === e.pointerId)) { eraserMove(e); App.dirtyOverlay = true; schedule(); return; }
@@ -1386,6 +1486,23 @@ cvOv.addEventListener('pointerdown', onDown);
 cvOv.addEventListener('pointermove', onMove);
 cvOv.addEventListener('pointerup', onUp);
 cvOv.addEventListener('pointercancel', onUp);
+// some tablets never send "pen up" — losing contact must end the stroke or eraser too
+cvOv.addEventListener('lostpointercapture', e => { if (isActivePointer(e.pointerId)) { penStats.lost++; endPointer(e); } });
+function liveTipProbe() { for (const s of live.values()) { if (steadyTip(s)) { const p = s.pts; return [p[p.length - 3], p[p.length - 2]]; } return s.pred || [s.rx, s.ry]; } return null; }
+function finishActiveInput() {
+  for (const id of [...live.keys()]) finishStroke(id, false);
+  if (erasing) { if (erasing.hand) handEraseUp({ pointerId: erasing.id, pointerType: 'touch' }); else eraserUp({ pointerId: erasing.id }); }
+}
+function isActivePointer(id) { return live.has(id) || (erasing && erasing.id === id) || (pan && pan.id === id) || (typeof drag !== 'undefined' && drag && drag.id === id); }
+function endPointer(e) {
+  const id = e.pointerId;
+  if (live.has(id)) finishStroke(id, false);
+  else if (erasing && erasing.id === id) { if (erasing.hand) handEraseUp({ pointerId: id, pointerType: 'touch' }); else eraserUp(e); }
+  else if (pan && pan.id === id) { pan = null; document.body.classList.remove('panning'); }
+  else if (typeof drag !== 'undefined' && drag && drag.id === id && typeof toolUp === 'function') toolUp(e);
+}
+// iPad / Safari: claim every touch on the board, so double-tap zoom, Scribble and other gestures can't swallow fast pencil strokes
+for (const ev of ['touchstart', 'touchmove', 'touchend']) cvOv.addEventListener(ev, e => { if (e.cancelable) e.preventDefault(); }, { passive: false });
 cvOv.addEventListener('pointerleave', e => { if (e.pointerType !== 'touch' && !live.size) { hover = null; App.dirtyOverlay = true; schedule(); } });
 cvOv.addEventListener('contextmenu', e => e.preventDefault());
 cvOv.addEventListener('wheel', e => {
@@ -1409,26 +1526,43 @@ function eraserDown(e, stylusEnd) {
   erasing = { id: e.pointerId, x, y, stylus: !!stylusEnd };
   eraseAt(x, y);
 }
+// pens send ~250 positions a second, the screen shows ~60: gather the positions and erase once per screen update
+let eraseQueue = [], eraseRaf = 0;
 function eraserMove(e) {
   if (!erasing || erasing.id !== e.pointerId) return;
   const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [e];
-  for (const ev of (evs.length ? evs : [e])) {
-    const [x, y] = toWorld(ev.clientX, ev.clientY);
-    const R = eraserRadius(), d = Math.hypot(x - erasing.x, y - erasing.y), steps = Math.ceil(d / Math.max(0.5, R * 0.45));
-    for (let i = 1; i <= steps; i++) eraseAt(erasing.x + (x - erasing.x) * i / steps, erasing.y + (y - erasing.y) * i / steps);
+  for (const ev of (evs.length ? evs : [e])) eraseQueue.push(...toWorld(ev.clientX, ev.clientY));
+  if (!eraseRaf) eraseRaf = requestAnimationFrame(flushErase);
+}
+function flushErase() {
+  eraseRaf = 0;
+  if (!erasing || !eraseQueue.length) { eraseQueue = []; return; }
+  const R = eraserRadius(), page = curPage(), acc = { dr: null }; let objs = page.objects;
+  for (let k = 0; k < eraseQueue.length; k += 2) {
+    const x = eraseQueue[k], y = eraseQueue[k + 1], d = Math.hypot(x - erasing.x, y - erasing.y), steps = Math.max(1, Math.ceil(d / Math.max(0.5, R * 0.45)));
+    for (let i = 1; i <= steps; i++) objs = eraseCore(objs, erasing.x + (x - erasing.x) * i / steps, erasing.y + (y - erasing.y) * i / steps, R, acc);
     erasing.x = x; erasing.y = y;
   }
+  eraseQueue = [];
+  if (objs !== page.objects) { App.quietScene = true; setObjects(objs); App.quietScene = false; invalidateRect(acc.dr); }
 }
 function eraserUp(e) {
   if (!erasing || erasing.id !== e.pointerId) return;
+  if (eraseRaf) { cancelAnimationFrame(eraseRaf); eraseRaf = 0; }
+  flushErase();
   erasing = null; endTx(); App.dirtyOverlay = true; schedule();
 }
 const eraserRadius = () => (erasing && erasing.hand ? erasing.r : erasing && erasing.stylus ? 14 : App.eraser.mode === 'object' ? 10 : App.eraser.size / 2) / view().zoom;
 
 function eraseAt(cx, cy) {
-  const R = eraserRadius(), objs = curPage().objects, out = [];
-  let changed = false, dr = null;
-  const mark = o => { const b = bbox(o); dr = dr ? { x0: Math.min(dr.x0, b.x0), y0: Math.min(dr.y0, b.y0), x1: Math.max(dr.x1, b.x1), y1: Math.max(dr.y1, b.y1) } : { ...b }; };
+  const page = curPage(), acc = { dr: null }, out = eraseCore(page.objects, cx, cy, eraserRadius(), acc);
+  if (out !== page.objects) { App.quietScene = true; setObjects(out); App.quietScene = false; invalidateRect(acc.dr); }
+}
+// erase at one spot in a list of objects; returns the same list when nothing was touched
+function eraseCore(objs, cx, cy, R, acc) {
+  const out = [];
+  let changed = false;
+  const mark = o => { const b = bbox(o), dr = acc.dr; acc.dr = dr ? { x0: Math.min(dr.x0, b.x0), y0: Math.min(dr.y0, b.y0), x1: Math.max(dr.x1, b.x1), y1: Math.max(dr.y1, b.y1) } : { ...b }; };
   for (const o of objs) {
     const b = bbox(o);
     if (o.locked || b.x1 < cx - R || b.x0 > cx + R || b.y1 < cy - R || b.y0 > cy + R) { out.push(o); continue; }
@@ -1440,7 +1574,7 @@ function eraseAt(cx, cy) {
     if (parts === null) { out.push(o); continue; }
     changed = true; mark(o); for (const q of parts) out.push(q);
   }
-  if (changed) { App.quietScene = true; setObjects(out); App.quietScene = false; invalidateRect(dr); }
+  return changed ? out : objs;
 }
 
 // distance from point to segment
@@ -1745,7 +1879,7 @@ function buildMenuPop() {
     mi('mPrint', 'Printer', 'Print', 'Ctrl+P') + mi('mMail', 'Mail', 'Send by email') +
     '<div style="height:8px"></div>' +
     mi('mFull', fs ? 'Shrink' : 'Expand', fs ? 'Exit full screen' : 'Full screen') + mi('mSet', 'Settings', 'Settings') +
-    `<p class="hint" style="margin-top:10px;text-align:center">Likhi ${APP_VERSION_NAME} · ${APP_CREDITS.tagline}</p>`;
+    `<p class="hint" style="margin-top:10px;text-align:center">Likhi ${APP_FULL} · ${APP_CREDITS.tagline}</p>`;
   $('#mDash').onclick = () => { closePops(); closeBoard(); };
   $('#mSave').onclick = () => saveToFile(false); $('#mSaveAs').onclick = () => saveToFile(true); $('#mOpen2').onclick = openFile;
   $('#mNew').onclick = async () => { closePops(); if (await confirmLeave(false)) newBoard(); };
@@ -1761,7 +1895,7 @@ function toggleFullscreen() {
 }
 function applySettings() {
   const S = App.settings, b = document.body;
-  b.classList.toggle('dark', !!S.dark); b.classList.remove('bigtools');
+  b.classList.toggle('dark', !!S.dark); b.classList.remove('bigtools'); b.dataset.cursor = S.cursor || 'cross';
   // 2.0: one size for every bar (toolbar, page buttons, zoom, top bar) — 70% to 160%
   if (S.bigTools && S.uiScale === 1) { S.uiScale = 1.25; S.bigTools = false; }
 
@@ -1769,6 +1903,7 @@ function applySettings() {
   b.classList.remove('dock-bottom', 'dock-left', 'dock-right'); b.classList.add('dock-' + S.dock);
   for (const [id, v] of App.views) if (v.fit) App.views.delete(id);
   clampView(); invalidate(true); fitBars();
+  if (typeof applyAutoHide === 'function') applyAutoHide();
 }
 // big toolbars must never cover the zoom and page buttons: lift those above the toolbar when they'd touch
 function fitBars() {
@@ -1802,7 +1937,9 @@ function buildZoombar() {
     `<span class="lbl" id="zLbl" title="Fit page">100%</span>` +
     `<button class="btn sm" id="zIn" title="Zoom in">${icon('ZoomIn', 20)}</button><span class="sep hide-sm"></span>` +
     `<button class="btn sm hide-sm" id="zInf" title="Infinite canvas">${icon('Infinity', 20)}</button>` +
-    `<button class="btn sm" id="zLock" title="Lock board position">${icon('LockOpen', 20)}</button>`;
+    `<button class="btn sm" id="zLock" title="Lock board position">${icon('LockOpen', 20)}</button>` +
+    `<button class="btn sm" id="zFull" title="Full-screen board">${icon('Expand', 20)}</button>`;
+  $('#zFull').onclick = () => toggleFocus();
   $('#zOut').onclick = () => zoomAt(1 / 1.25);
   $('#zIn').onclick = () => zoomAt(1.25);
   $('#zLbl').onclick = () => { if (curPage().lockView) return toast('Board is locked'); resetView(); };
@@ -2017,7 +2154,7 @@ function buildLaserPop() {
 // keep pens readable: chalk-white on dark boards, black on light boards
 function adaptPens(color, announce) {
   let switched = false;
-  for (const k of ['hard', 'ink', 'bamboo', 'chalk', 'tex']) {
+  for (const k of ['hard', 'ink', 'bamboo', 'cbrush', 'chalk', 'tex']) {
     const pr = App.penPrefs[k];
     if (isDark(color) && luminance(pr.color) < 0.25) { pr.color = '#F7F3E8'; switched = true; }
     else if (!isDark(color) && luminance(pr.color) > 0.85) { pr.color = '#111111'; switched = true; }
@@ -2083,7 +2220,7 @@ function scheduleAutosave() {
     const run = async () => {
       if (saving || live.size || eraserActive()) return scheduleAutosave(); // never save mid-stroke
       saving = true;
-      try { await saveBoardNow(); await autosaveToFile(); } catch (e) {}
+      try { await saveBoardNow(true); await autosaveToFile(); } catch (e) {}   // quick: the dashboard picture is made when you leave the board
       refreshStatus();
       saving = false;
     };
@@ -2940,14 +3077,50 @@ function drawCompass(c, I) {
   c.beginPath(); c.moveTo(I.x, I.y); c.lineTo(P.px, P.py); c.stroke(); c.setLineDash([]);
   c.fillStyle = 'rgba(31,77,58,0.9)'; c.font = `600 ${13 / z}px system-ui`; c.textAlign = 'center'; c.textBaseline = 'bottom';
   c.fillText((I.r / CM).toFixed(1) + ' cm', (I.x + P.px) / 2, (I.y + P.py) / 2 - 6 / z);
-  c.fillStyle = App.penPrefs[App.pen] ? App.penPrefs[App.pen].color : '#111'; c.beginPath(); c.arc(P.px, P.py, 5 / z, 0, 7); c.fill();
-  c.fillStyle = '#333'; c.beginPath(); c.arc(I.x, I.y, 4 / z, 0, 7); c.fill();
+  // faint preview of the whole circle the pencil will draw
+  c.setLineDash([3 / z, 7 / z]); c.lineWidth = 1 / z; c.strokeStyle = 'rgba(31,77,58,0.35)';
+  c.beginPath(); c.arc(I.x, I.y, I.r, 0, Math.PI * 2); c.stroke(); c.setLineDash([]);
+  // the pencil: a sharpened lead in the pen colour, its tip exactly where the line will be drawn
+  const pc = App.penPrefs[App.pen] ? App.penPrefs[App.pen].color : '#111', lx = P.hx - P.px, ly = P.hy - P.py, ll = Math.hypot(lx, ly) || 1, ux = lx / ll, uy = ly / ll;
+  const cone = 22 / z, half = 6 / z;
+  c.fillStyle = '#E8C9A0'; c.strokeStyle = 'rgba(60,45,10,0.9)'; c.lineWidth = 1 / z;
+  c.beginPath(); c.moveTo(P.px, P.py); c.lineTo(P.px + ux * cone - uy * half, P.py + uy * cone + ux * half); c.lineTo(P.px + ux * cone + uy * half, P.py + uy * cone - ux * half); c.closePath(); c.fill(); c.stroke();
+  c.fillStyle = pc; c.beginPath(); c.moveTo(P.px, P.py); c.lineTo(P.px + ux * cone * 0.45 - uy * half * 0.45, P.py + uy * cone * 0.45 + ux * half * 0.45); c.lineTo(P.px + ux * cone * 0.45 + uy * half * 0.45, P.py + uy * cone * 0.45 - ux * half * 0.45); c.closePath(); c.fill();
+  // the needle: a steel point with a red ring and crosshair exactly on the centre
+  const nx = P.hx - I.x, ny = P.hy - I.y, nl = Math.hypot(nx, ny) || 1;
+  c.strokeStyle = '#555'; c.lineWidth = 2.5 / z; c.beginPath(); c.moveTo(I.x, I.y); c.lineTo(I.x + nx / nl * 20 / z, I.y + ny / nl * 20 / z); c.stroke();
+  c.strokeStyle = '#D32F2F'; c.lineWidth = 2 / z; c.beginPath(); c.arc(I.x, I.y, 7 / z, 0, 7); c.stroke();
+  c.lineWidth = 1.2 / z; c.beginPath(); c.moveTo(I.x - 12 / z, I.y); c.lineTo(I.x + 12 / z, I.y); c.moveTo(I.x, I.y - 12 / z); c.lineTo(I.x, I.y + 12 / z); c.stroke();
+  c.fillStyle = '#D32F2F'; c.beginPath(); c.arc(I.x, I.y, 1.8 / z, 0, 7); c.fill();
+}
+// after a circle is drawn: is it still on the page (not undone)?
+function compassLast(I) {
+  const L = I.last; if (!L) return null;
+  if (L.page !== curPage().id || !curPage().objects.some(o => o.id === L.id)) { I.last = null; return null; }
+  return L;
+}
+const cmFmt = r => (Math.round(r / CM * 10) / 10).toFixed(1).replace(/\.0$/, '');
+function compassRadius(I, diam) {
+  const L = compassLast(I); if (!L) return;
+  const a = L.th, ex = L.cx + Math.cos(a) * L.r, ey = L.cy + Math.sin(a) * L.r, sx = diam ? L.cx - Math.cos(a) * L.r : L.cx, sy = diam ? L.cy - Math.sin(a) * L.r : L.cy;
+  const fs = Math.max(16, Math.min(40, (App.textStyle && App.textStyle.fs) || 24)), s = (diam ? 'd = ' + cmFmt(2 * L.r) : 'r = ' + cmFmt(L.r)) + ' cm', m = measureText(s, fs, false);
+  // the label sits beside the middle of the line
+  const mx = diam ? (L.cx + ex) / 2 : (sx + ex) / 2, my = diam ? (L.cy + ey) / 2 : (sy + ey) / 2;
+  const px = -Math.sin(a), py = Math.cos(a);   // the side away from the compass legs, so the label isn't hidden
+  const gap = fs * 0.4 + m.h / 2, tx = mx + px * gap - m.w / 2, ty = my + py * gap - m.h / 2;
+  const line = { t: 's', id: uid(), pen: 'hard', c: L.c, w: Math.max(2, L.w * 0.7), p: [r1(sx), r1(sy), Math.max(2, L.w * 0.7), r1(ex), r1(ey), Math.max(2, L.w * 0.7)] };
+  const label = { t: 'x', id: uid(), x: r1(tx), y: r1(ty), w: m.w, h: m.h, r: 0, s, fs, c: L.c, b: false };
+  commit(() => setObjects([...curPage().objects, line, label]));
+  I.last = null; App.dirtyOverlay = true; schedule();
+  toast('Tap the label to change it, e.g. r = 4 cm');
 }
 // screen-space handles (constant size)
 function instHandles(I) {
   if (I.type === 'compass') {
     const P = compassParts(I);
-    return [{ k: 'needle', p: [I.x, I.y] }, { k: 'pencil', p: [P.px, P.py] }, { k: 'knob', p: [P.kx, P.ky] }, { k: 'close', p: [P.hx, P.hy], off: [24, -6] }];
+    const H = [{ k: 'needle', p: [I.x, I.y], ring: true }, { k: 'pencil', p: [P.px, P.py] }, { k: 'knob', p: [P.kx, P.ky] }, { k: 'close', p: [P.hx, P.hy], off: [24, -6] }];
+    if (!instDrag && compassLast(I)) { H.push({ k: 'radius', p: [I.x, I.y], off: [-58, 40], pill: 'Show radius', pw: 104 }, { k: 'diam', p: [I.x, I.y], off: [54, 40], pill: 'Diameter', pw: 84 }); }
+    return H;
   }
   const G = instGeom(I), H = [{ k: 'rot', p: instL2W(I, ...G.rot) }, { k: 'close', p: instL2W(I, ...G.close) }];
   if (I.type === 'prot') { const aa = Math.PI + (180 - I.arm) * Math.PI / 180; H.push({ k: 'arm', p: instL2W(I, Math.cos(aa) * (I.s + 30), Math.sin(aa) * (I.s + 30)) }); }
@@ -2966,8 +3139,13 @@ function drawInstHandles(c) {
       c.strokeStyle = h.k === 'knob' ? '#1F2A24' : '#fff'; c.lineWidth = 2;
       c.beginPath(); c.arc(sx, sy, 7, -2.6, 1.7); c.stroke();
       const ex = sx + 7 * Math.cos(1.7), ey = sy + 7 * Math.sin(1.7); c.beginPath(); c.moveTo(ex - 4, ey - 1); c.lineTo(ex, ey); c.lineTo(ex + 1, ey - 4); c.stroke();
-    } else if (h.k === 'arm') { c.fillStyle = '#C62828'; c.beginPath(); c.arc(sx, sy, 10, 0, 7); c.fill(); }
-    else { c.fillStyle = h.k === 'pencil' ? '#F2C94C' : '#fff'; c.strokeStyle = '#1F4D3A'; c.lineWidth = 2.5; c.beginPath(); c.arc(sx, sy, 10, 0, 7); c.fill(); c.stroke(); }
+    } else if (h.pill) {
+      c.font = '600 13px system-ui'; c.fillStyle = 'rgba(31,77,58,0.95)'; c.beginPath(); c.roundRect ? c.roundRect(sx - h.pw / 2, sy - 15, h.pw, 30, 15) : c.rect(sx - h.pw / 2, sy - 15, h.pw, 30); c.fill();
+      c.fillStyle = '#fff'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(h.pill, sx, sy + 1);
+    } else if (h.ring) { c.strokeStyle = 'rgba(211,47,47,0.5)'; c.lineWidth = 2; c.beginPath(); c.arc(sx, sy, 15, 0, 7); c.stroke(); }
+    else if (h.k === 'arm') { c.fillStyle = '#C62828'; c.beginPath(); c.arc(sx, sy, 10, 0, 7); c.fill(); }
+    else if (h.k === 'pencil') { c.strokeStyle = 'rgba(242,201,76,0.95)'; c.lineWidth = 4; c.beginPath(); c.arc(sx, sy, 13, 0, 7); c.stroke(); c.strokeStyle = 'rgba(31,77,58,0.8)'; c.lineWidth = 1.5; c.beginPath(); c.arc(sx, sy, 15.5, 0, 7); c.stroke(); }
+    else { c.fillStyle = '#fff'; c.strokeStyle = '#1F4D3A'; c.lineWidth = 2.5; c.beginPath(); c.arc(sx, sy, 10, 0, 7); c.fill(); c.stroke(); }
     c.restore();
   }
   // live readouts
@@ -2989,7 +3167,8 @@ function instAt(e) {
   const touch = e.pointerType !== 'mouse', R = touch ? 26 : 18;
   for (let i = App.inst.length - 1; i >= 0; i--) {
     const I = App.inst[i];
-    for (const h of instHandles(I)) { let [sx, sy] = W2S(...h.p); if (h.off) { sx += h.off[0]; sy += h.off[1]; } if (Math.hypot(sx - e.clientX, sy - e.clientY) < R) return { I, k: h.k }; }
+    for (const h of instHandles(I)) { let [sx, sy] = W2S(...h.p); if (h.off) { sx += h.off[0]; sy += h.off[1]; }
+      if (h.pill ? Math.abs(sx - e.clientX) < h.pw / 2 + 4 && Math.abs(sy - e.clientY) < 19 : Math.hypot(sx - e.clientX, sy - e.clientY) < R) return { I, k: h.k }; }
   }
   const [x, y] = toWorld(e.clientX, e.clientY);
   for (let i = App.inst.length - 1; i >= 0; i--) {
@@ -3009,6 +3188,7 @@ function instDown(e) {
   const hit = instAt(e); if (!hit) return false;
   const { I, k } = hit;
   if (k === 'close') { App.inst.splice(App.inst.indexOf(I), 1); App.dirtyOverlay = true; schedule(); refreshToolsPop(); return true; }
+  if (k === 'radius' || k === 'diam') { compassRadius(I, k === 'diam'); return true; }
   try { cvOv.setPointerCapture(e.pointerId); } catch (_) {}
   const [x, y] = toWorld(e.clientX, e.clientY);
   App.inst.splice(App.inst.indexOf(I), 1); App.inst.push(I); // bring to front
@@ -3030,7 +3210,7 @@ function instMove(e) {
   if (!instDrag || instDrag.id !== e.pointerId) return false;
   const D = instDrag, I = D.I, [x, y] = toWorld(e.clientX, e.clientY);
   D.lx = e.clientX; D.ly = e.clientY; D.label = null;
-  if (D.k === 'move' || D.k === 'needle') { I.x = D.ox + x - D.sx; I.y = D.oy + y - D.sy; }
+  if (D.k === 'move' || D.k === 'needle') { I.x = D.ox + x - D.sx; I.y = D.oy + y - D.sy; I.last = null; }
   else if (D.k === 'rot') {
     let a = D.oa + Math.atan2(y - D.cy, x - D.cx) - D.a0; const deg = a * 180 / Math.PI, snap = Math.round(deg / 15) * 15;
     if (Math.abs(deg - snap) < 1.5) a = snap * Math.PI / 180;
@@ -3042,7 +3222,7 @@ function instMove(e) {
     const [lx, ly] = instW2L(I, x, y), d = Math.atan2(-ly, lx) * 180 / Math.PI;
     I.arm = ly > 0 ? (lx > 0 ? 0 : 180) : clamp(d, 0, 180); D.label = Math.round(I.arm) + '°';
   } else if (D.k === 'pencil') {
-    I.r = Math.max(20, Math.hypot(x - I.x, y - I.y)); I.th = Math.atan2(y - I.y, x - I.x);
+    I.r = Math.max(20, Math.hypot(x - I.x, y - I.y)); I.th = Math.atan2(y - I.y, x - I.x); I.last = null;
     D.label = 'r = ' + (I.r / CM).toFixed(1) + ' cm';
   } else if (D.k === 'knob') {
     const a = Math.atan2(y - I.y, x - I.x); let da = a - D.a0; da = Math.atan2(Math.sin(da), Math.cos(da));
@@ -3055,10 +3235,16 @@ function instMove(e) {
 }
 function instUp(e) {
   if (!instDrag || instDrag.id !== e.pointerId) return false;
-  const D = instDrag; instDrag = null;
+  const D = instDrag, I = D.I; instDrag = null;
   if (D.k === 'knob' && D.stroke.pts.length > 6) {
-    const o = { t: 's', id: uid(), pen: 'hard', c: D.stroke.c, w: D.stroke.w, p: simplify(D.stroke.pts, 0.15) };
-    commit(() => setObjects([...curPage().objects, o]));
+    const o = { t: 's', id: uid(), pen: 'hard', c: D.stroke.c, w: D.stroke.w, p: simplify(D.stroke.pts, 0.15) }, add = [o];
+    if (App.settings.compassMark !== false) {   // a small + where the needle stood
+      const m = Math.max(6, Math.min(14, I.r * 0.06)), w = Math.max(1.5, D.stroke.w * 0.6);
+      add.push({ t: 's', id: uid(), pen: 'hard', c: D.stroke.c, w, p: [r1(I.x - m), r1(I.y), w, r1(I.x + m), r1(I.y), w] },
+               { t: 's', id: uid(), pen: 'hard', c: D.stroke.c, w, p: [r1(I.x), r1(I.y - m), w, r1(I.x), r1(I.y + m), w] });
+    }
+    commit(() => setObjects([...curPage().objects, ...add]));
+    I.last = { id: o.id, page: curPage().id, cx: I.x, cy: I.y, r: I.r, th: I.th, c: D.stroke.c, w: D.stroke.w };
   }
   App.dirtyOverlay = true; schedule(); return true;
 }
@@ -3116,7 +3302,7 @@ function buildToolsPop() {
     toolTile('timer', icon('Timer', 24), 'Timer', !!$('#w-timer')) +
     toolTile('stopwatch', icon('AlarmClock', 24), 'Stopwatch', !!$('#w-stopwatch')) + '</div>' +
     (typeof stampsSection === 'function' ? stampsSection() : '') +
-    '<p class="hint">Rulers and set squares: drag to move, turn with the green knob. Start drawing just outside an edge and your line follows it. Compass: drag the yellow knob to draw, the yellow tip to change the size.</p>';
+    '<p class="hint">Rulers and set squares: drag to move, turn with the green knob. Start drawing just outside an edge and your line follows it. Compass: the red cross is the needle, the pencil tip is where the line is drawn. Drag the yellow knob to draw, the yellow tip to change the size. After drawing, tap Show radius or Diameter.</p>';
   $$('[data-tool]', pop).forEach(b => b.onclick = () => {
     const t = b.dataset.tool;
     if (INST_INFO[t]) { const added = toggleInstrument(t); if (added && (App.tool === 'select' || App.tool === 'hand' || App.tool === 'eraser')) setTool('pen'); buildToolsPop(); }
@@ -3556,6 +3742,30 @@ function assetImage(id) {
   const src = App.assets[id]; if (!src) return null;
   im = new Image(); im.onload = () => { thumbCache = new WeakMap(); invalidate(true); }; im.src = src; imgCache.set(id, im); return im;
 }
+// Before exporting or printing: make sure every page's pictures (imported PDF pages, photos) are really
+// loaded. Pages you never opened would otherwise come out blank, because pictures load when first shown.
+async function preparePages(pages, label) {
+  pages = pages || App.doc.pages;
+  if (typeof loadAssetsFor === 'function') await loadAssetsFor(pages);
+  const ids = [...usedAssets(pages)], bad = new Set();
+  let done = 0, shown = 0;
+  const tick = () => { done++; if (label && ids.length > 4 && (done - shown >= 5 || done === ids.length)) { shown = done; toast(`${label} — preparing pages ${done} of ${ids.length}…`); } };
+  for (let i = 0; i < ids.length; i += 6) {   // a few at a time, so phones don't run out of memory
+    await Promise.all(ids.slice(i, i + 6).map(async id => {
+      const im = assetImage(id); if (!im) { bad.add(id); tick(); return; }
+      if (!(im.complete && im.naturalWidth)) {
+        await Promise.race([
+          (im.decode ? im.decode() : new Promise((res, rej) => { im.addEventListener('load', res, { once: true }); im.addEventListener('error', rej, { once: true }); })).catch(() => {}),
+          new Promise(r => setTimeout(r, 15000))]);
+      }
+      if (!(im.complete && im.naturalWidth)) { bad.add(id); imgCache.delete(id); }
+      tick();
+    }));
+  }
+  const badPages = []; pages.forEach((p, i) => { if ((p.bgImg && bad.has(p.bgImg.a)) || p.objects.some(o => o.t === 'img' && bad.has(o.a))) badPages.push(i + 1); });
+  if (badPages.length) toast(`A picture on page ${badPages.slice(0, 6).join(', ')}${badPages.length > 6 ? '…' : ''} could not be loaded`);
+  return badPages;
+}
 async function addAsset(dataURL) {
   const id = 'a' + uid(); App.assets[id] = dataURL;
   try { await Store.put('asset:' + id, dataURL); } catch (e) {}
@@ -3749,7 +3959,7 @@ function renderPageCanvas(p, maxW = 1920) {
 }
 const canvasBlob = (c, type, q) => new Promise(res => c.toBlob(res, type, q));
 async function exportPagePNG() {
-  closePops(); const c = renderPageCanvas(curPage(), 2560);
+  closePops(); await preparePages([curPage()]); const c = renderPageCanvas(curPage(), 2560);
   downloadBlob(await canvasBlob(c, 'image/png'), `${suggestedName()} - page ${App.cur + 1}.png`); toast('Picture saved to your Downloads folder');
 }
 // a small PDF writer: one JPEG picture per page
@@ -3758,6 +3968,7 @@ async function buildPDF() {
   const push = d => { const b = typeof d === 'string' ? enc.encode(d) : d; parts.push(b); len += b.length; };
   const obj = (n, body) => { offsets[n] = len; push(`${n} 0 obj\n`); body(); push('\nendobj\n'); };
   const pages = App.doc.pages, N = pages.length, kids = [];
+  await preparePages(pages, 'PDF');
   push('%PDF-1.4\n%\xE2\xE3\xCF\xD3\n');
   const imgs = [];
   for (const p of pages) {
@@ -3789,6 +4000,7 @@ async function exportPDF() {
 async function printBoard() {
   closePops();
   if (NATIVE) { toast('Making the PDF — choose Print in the menu that opens'); return nativeShareBlob(await buildPDF(), suggestedName() + '.pdf', 'Print or share'); } toast('Preparing to print…');
+  await preparePages(App.doc.pages, 'Print');
   const area = document.createElement('div'); area.id = 'printArea';
   for (const p of App.doc.pages) { const im = document.createElement('img'); im.src = renderPageCanvas(p, 2000).toDataURL('image/jpeg', 0.92); area.appendChild(im); }
   document.body.appendChild(area);
@@ -4088,7 +4300,7 @@ async function renderDashboard() {
         <div class="binfo"><b title="${(b.name || '').replace(/"/g, '&quot;')}">${b.pinned ? `<span class="pin" title="Pinned">${icon('Star', 13)}</span>` : ''}${b.dirty ? '<i class="udot" title="Unsaved changes"></i>' : ''}${(b.name || 'Untitled').replace(/</g, '&lt;')}</b><small>${b.pages || 1} page${(b.pages || 1) > 1 ? 's' : ''} · ${ago(b.updated)}${b.folder && !dashFolder ? ' · ' + esc(b.folder) : ''}${b.inText ? ' · <i>found in the board’s text</i>' : ''}</small></div>
         <button class="btn sm bmore" title="More">${icon('Ellipsis', 18)}</button></div>`).join('') + '</div>'
       : `<div class="dempty">${icon('Pen', 40, 1.4)}<p>${q ? 'No boards match your search.' : 'Your boards will appear here. Pick a board type above to start.'}</p></div>`}
-    </main><footer class="dfoot">Likhi ${APP_VERSION_NAME} · <a href="#" id="dAbout">About &amp; credits</a></footer>`;
+    </main><footer class="dfoot">Likhi ${APP_FULL} · <a href="#" id="dAbout">About &amp; credits</a></footer>`;
   $('#dSort', el).value = dashSort;
   $$('[data-kind]', el).forEach(b => b.onclick = () => { const k = BOARD_KINDS.find(x => x.k === b.dataset.kind); createBoard({ name: k.name + ' · ' + new Date().toLocaleDateString([], { day: 'numeric', month: 'short' }), bg: k.bg, infinite: k.infinite }); });
   const tb = $('[data-tpl]', el); if (tb) tb.onclick = () => showPop($('#popDashTpl'), tb, buildDashTplPop);
@@ -4528,7 +4740,7 @@ async function insertPagesFrom(files) {
 const safeName = () => (App.board.name || 'Board').replace(/[\\/:*?"<>|]/g, '-');
 const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 async function pageJPEGs(maxW = 1920) {
-  const out = [];
+  const out = []; await preparePages(App.doc.pages, 'Export');
   for (const p of App.doc.pages) { const c = renderPageCanvas(p, maxW); out.push({ b: new Uint8Array(await (await canvasBlob(c, 'image/jpeg', 0.9)).arrayBuffer()), w: c.width, h: c.height, page: p }); await new Promise(r => setTimeout(r, 0)); }
   return out;
 }
@@ -4645,6 +4857,10 @@ function renderSettings() {
   else if (setSection === 'writing') body = `<h3>Writing</h3>
     <div class="set-row"><div class="t">Handwriting smoothing<small>Chalk always stays rough on purpose</small></div></div>${seg('smoothing', [[0, 'Off'], [1, 'Low'], [2, 'High']])}
     ${sw('pressure', 'Pen pressure', 'Pen, highlighter, ink and bamboo brush get thicker when you press harder (stylus or drawing tablet)')}${sw('palm', 'Palm rejection', 'Ignores your hand resting on the board')}${sw('penOnly', 'Pen only', 'Fingers can’t draw (stylus boards)')}${sw('recog', 'Smart shapes', 'Rough circles, boxes and lines become neat ones (Pen and Chalk)')}
+    ${sw('compassMark', 'Compass leaves a centre mark', 'A small + where the compass needle stood, like a real needle hole.')}
+    ${sw('fastInk', 'Fast ink for stylus', 'Draws slightly ahead of a stylus so ink feels instant. Off keeps the tip of the line steady on graphics tablets.')}
+    <div class="set-row"><div class="t">Pointer while writing<small>What you see where the pen or mouse is</small></div></div>
+    <div class="seg" id="sCursor">${[['cross', 'Crosshair'], ['dot', 'Small dot'], ['arrow', 'Normal arrow'], ['none', 'Hidden']].map(([k, n]) => `<button data-cur="${k}" class="${S.cursor === k ? 'on' : ''}">${n}</button>`).join('')}</div>
     <h3 style="margin-top:22px">Hand eraser</h3>
     ${sw('handErase', 'Erase with the back of your hand', 'On a smart board, rub with the back of your hand or palm to erase — like a duster. Pen and fingertip still write. Three fingers held together erase too.')}
     <div class="set-row"><div class="t">How big a touch counts as a hand<small>Smaller = easier to start erasing. Try it on the pad below.</small></div><input type="range" min="20" max="120" step="2" value="${S.handSize}" id="sHand" style="width:200px" aria-label="Hand size"><b id="sHandV" style="min-width:48px;text-align:right">${S.handSize}px</b></div>
@@ -4660,6 +4876,9 @@ function renderSettings() {
     <div class="set-row"><div class="t">Toolbar size<small>Makes the tools, page buttons, zoom buttons and top bar smaller or bigger together</small></div><input type="range" min="0.7" max="1.6" step="0.05" value="${S.uiScale}" id="sScale" style="width:200px" aria-label="Toolbar size"><b id="sScaleV" style="min-width:48px;text-align:right">${Math.round(S.uiScale * 100)}%</b></div>
     <div class="seg" id="sScalePre"><button data-sc="0.8" class="${S.uiScale === 0.8 && !S.largeRoom ? 'on' : ''}">Small screen</button><button data-sc="1" class="${S.uiScale === 1 && !S.largeRoom ? 'on' : ''}">Normal</button><button data-sc="room" class="${S.largeRoom ? 'on' : ''}">Large room</button></div>
     <p class="hint" style="font-size:13px;margin-top:6px">Large room: big buttons and thicker pens, for 65–86 inch smart boards at the front of a classroom.</p>
+    <div class="set-row"><div class="t">Board size<small>Big: the board fills the window and the bars float over its edges. Or leave room around it for the bars.</small></div></div>
+    <div class="seg" id="sBoardSize"><button data-bs="big" class="${S.boardSize !== 'room' ? 'on' : ''}">Big (no borders)</button><button data-bs="room" class="${S.boardSize === 'room' ? 'on' : ''}">Leave room for toolbars</button></div>
+    ${sw('autoHideBar', 'Auto-hide the top bar', 'The bar with the board name, File, Import and Export slides away when not used. Point at the top-left corner or tap the small tab to bring it back.')}
     <div class="set-row"><div class="t">Toolbar position</div></div>${seg('dock', [['left', 'Left'], ['bottom', 'Bottom'], ['right', 'Right']])}`;
   else if (setSection === 'backup') body = `<h3>Backup & restore</h3>
     <p class="hint" style="font-size:14px">Your preferences are pens and their colours and sizes, colour presets, eraser, laser, shapes and text style, and all settings here. Move them to another computer or keep a backup.</p>
@@ -4675,6 +4894,8 @@ function renderSettings() {
       <button class="wide" id="fbCopy">${icon('ClipboardCopy', 18)} Copy the message</button></div>`;
   else if (setSection === 'dev') body = `<h3>Developer</h3>
     <div class="devbio"><p>${APP_CREDITS.bio}</p><small>${APP_CREDITS.help}</small></div>
+    <div class="set-row"><div class="t">Pen test<small>Write some words, then come back: every stroke started should be saved. Helps find missing strokes on iPads and tablets.</small></div><button class="wide" style="width:auto;padding:0 14px" id="sPenReset">Reset</button></div>
+    <p class="hint" id="sPenStats" style="font-size:14px;margin-top:-4px">Strokes started: <b>${penStats.started}</b> · saved: <b>${penStats.saved}</b> · cancelled: <b>${penStats.cancelled}</b> · lost “pen up” fixed: <b>${penStats.lost}</b></p>
     ${sw('perf', 'Performance meter', 'Shows frames per second, draw time and object counts on screen')}
     <div class="devinfo" id="devInfo">Loading…</div>
     <div class="row" style="gap:8px;flex-wrap:wrap;margin-top:10px">
@@ -4684,14 +4905,14 @@ function renderSettings() {
     <h3 style="margin-top:20px;color:var(--danger)">Danger zone</h3>
     <div class="row" style="gap:10px"><button class="wide danger" id="dReset">Reset all settings</button><button class="wide danger" id="dWipe">Delete all boards and data</button></div>`;
   else body = `<div class="about"><svg width="72" height="72" viewBox="0 0 44 44"><rect x="2" y="2" width="40" height="40" rx="10" fill="#1F4D3A"/><path d="M11 30 C15 18, 19 14, 21 24 S 28 30, 33 14" stroke="#F7F3E8" stroke-width="3.5" fill="none" stroke-linecap="round"/><circle cx="33" cy="14" r="3" fill="#F2C94C"/></svg>
-    <h2>likhi</h2><p class="ver">Version ${APP_VERSION_NAME.slice(1)} · built ${APP_BUILD}</p><p class="tag"><i>${APP_CREDITS.tagline}</i></p><button class="chip" id="sUpd" style="margin-top:6px">${icon('RefreshCw', 14)} Check for updates</button></div>
+    <h2>likhi</h2><p class="ver"><b>${APP_LABEL}</b> · version ${APP_VERSION_NAME.slice(1)} · built ${APP_BUILD}</p><p class="tag"><i>${APP_CREDITS.tagline}</i></p><button class="chip" id="sUpd" style="margin-top:6px">${icon('RefreshCw', 14)} Check for updates</button></div>
     <h3>Credits</h3><div class="credits">
     <div><b>Idea, design &amp; development</b><span>${APP_CREDITS.by}</span></div>
     <div><b>Name</b><span>“Likhi” comes from লিখি — Bangla for “I write”.</span></div>
     <div><b>PDF reading</b><span>PDF.js by Mozilla — Apache License 2.0</span></div>
     <div><b>Icons</b><span>Lucide — ISC License</span></div>
     <div><b>Windows app</b><span>Electron — MIT License</span></div></div>
-    <h3>What’s new in v2026.11 (2.0.1)</h3><ul class="news"><li>Free access login: phone number and access code (ask us on WhatsApp or email — it’s free)</li><li>Log out in Settings → General</li><li>News and update messages now show on the dashboard straight away</li></ul>
+    <h3>What’s new in Stable 1.0 · v2026.12 (2.0.2)</h3><ul class="news"><li>Steady pen tip — no more dancing tip on graphics tablets and styluses (Fast ink switch in Writing if you prefer the old way)</li><li>Choose the pointer while writing: crosshair, dot, arrow or none</li><li>Faster eraser, and pen or eraser no longer keeps going after the pen is lifted</li><li>Fast writing on iPad with Apple Pencil no longer skips letters</li><li>The board fills the whole screen; full-screen button at the lower left; top bar can hide itself</li><li>New Chinese brush pen</li><li>Compass: clear needle and pencil tip, centre mark, Show radius / Diameter labels</li><li>Exported PDFs no longer have blank pages from imported PDFs</li><li>Ctrl+Z / Ctrl+Y work with Bangla keyboards too</li></ul>
     <h3>New in v2026.11 (2.0)</h3><ul class="news"><li>Hand eraser: rub the board with the back of your hand to erase (Settings → Writing)</li><li>Marking stamps: tick, cross, star, “Good!” and “Check again”</li><li>Dashed arrows, double arrows and curved arrows</li><li>Patterned fills for shapes: stripes, cross-hatch, dots and grid</li><li>Make selected writing thicker or thinner in one go</li><li>Board folders, pinned boards, and search that finds words written on boards</li><li>Automatic daily backup to a folder or USB drive (Windows app)</li><li>Photo from phone — scan a QR code and send photos to the board (Windows app, experimental)</li><li>Update and news pop-ups</li><li>A new colour picker that always fits on the screen</li><li>Toolbar size slider and Large room mode, Settings button on every board, Send feedback</li></ul>
     <h3>New in 1.3</h3><ul class="news"><li>Boards save themselves as a .likhi file from the start — no need to save first</li><li>Trash: deleted boards can be restored for 30 days</li><li>New Blackboard board colour, dusty and real</li><li>Scratchier, more real chalk</li><li>Pen sounds that follow your writing</li><li>New pages go right after the page you are on</li><li>The hide-toolbar button always stays in the middle</li></ul>
     <h3>New in 1.2.1</h3><ul class="news"><li>Android app: Save and Export open the phone’s share menu (Files, Drive, WhatsApp, Gmail, Print)</li></ul>
@@ -4699,7 +4920,7 @@ function renderSettings() {
     <h3>New in 1.1</h3><ul class="news"><li>Dashboard with all your boards and new board types</li><li>Import Word, PowerPoint and notes; export to Word, PowerPoint, PDF, picture and notes</li><li>Settings, with backup of your preferences and developer tools</li><li>Optional pen writing sounds</li><li>Rougher, more real chalk</li></ul>
     <h3>Keyboard</h3><p class="hint" style="font-size:13px;line-height:1.8">Ctrl+Z undo · Ctrl+Y redo · Ctrl+S save · Ctrl+O dashboard · Ctrl+P print · Ctrl+C / X / V copy, cut, paste · Ctrl+D clone · Delete · Arrows nudge · Esc close</p>
     <p class="hint" style="text-align:center;margin-top:16px">Free for every teacher and student.</p><p class="aihelp">${APP_CREDITS.help}</p>`;
-  el.innerHTML = `<div class="sbox"><nav>${SET_SECTIONS.map(([k, ic, n]) => `<button class="${k === setSection ? 'on' : ''}" data-sec="${k}">${icon(ic, 18)}<span>${n}</span></button>`).join('')}<div class="grow"></div><small class="sver">${APP_VERSION_NAME}</small></nav>
+  el.innerHTML = `<div class="sbox"><nav>${SET_SECTIONS.map(([k, ic, n]) => `<button class="${k === setSection ? 'on' : ''}" data-sec="${k}">${icon(ic, 18)}<span>${n}</span></button>`).join('')}<div class="grow"></div><small class="sver">${APP_LABEL}<br>${APP_VERSION_NAME}</small></nav>
     <section>${body}</section><button class="btn sclose" title="Close">${icon('X')}</button></div>`;
   $$('[data-sec]', el).forEach(b => b.onclick = () => { setSection = b.dataset.sec; renderSettings(); });
   $('.sclose', el).onclick = closeSettings; el.onclick = e => { if (e.target === el) closeSettings(); };
@@ -4710,6 +4931,9 @@ function renderSettings() {
   if (q('#sFull')) q('#sFull').onclick = toggleFullscreen;
   if (q('#sVol')) q('#sVol').oninput = e => { S.volume = +e.target.value; q('#sVolV').textContent = Math.round(S.volume * 100) + '%'; savePrefs(); };
   if (q('#sTestSnd')) q('#sTestSnd').onclick = testPenSound;
+  $$('[data-bs]', el).forEach(b => b.onclick = () => { S.boardSize = b.dataset.bs; savePrefs(); applySettings(); resetView(); renderSettings(); });
+  $$('[data-cur]', el).forEach(b => b.onclick = () => { S.cursor = b.dataset.cur; savePrefs(); applySettings(); renderSettings(); });
+  if (q('#sPenReset')) q('#sPenReset').onclick = () => { penStats.started = penStats.saved = penStats.cancelled = penStats.lost = 0; renderSettings(); };
   if (q('#sHand')) q('#sHand').oninput = e => { S.handSize = +e.target.value; q('#sHandV').textContent = S.handSize + 'px'; savePrefs(); };
   const pad = q('#handPad');
   if (pad) {
@@ -4741,7 +4965,7 @@ function feedbackTargets() {
 }
 function feedbackInfo() {
   const plat = typeof NATIVE !== 'undefined' && NATIVE ? 'Android app' : window.likhiDesktop ? 'Windows app' : 'Website';
-  return `Likhi ${APP_VERSION_NAME} · ${plat} · ${innerWidth}×${innerHeight} · ${(navigator.userAgent.match(/(Android [\d.]+|Windows NT [\d.]+|Mac OS X [\d_]+|CrOS)/) || ['?'])[0]}`;
+  return `Likhi ${APP_FULL} · ${plat} · ${innerWidth}×${innerHeight} · ${(navigator.userAgent.match(/(Android [\d.]+|Windows NT [\d.]+|Mac OS X [\d_]+|CrOS)/) || ['?'])[0]}`;
 }
 function feedbackPanel(el) {
   let kind = 'Bug';
@@ -4802,7 +5026,7 @@ async function importPrefs() {
 async function devInfo() {
   let storage = 'unknown'; try { const e = await navigator.storage.estimate(); storage = (e.usage / 1048576).toFixed(1) + ' MB used of ' + Math.round(e.quota / 1048576) + ' MB'; } catch (e) {}
   const boards = await boardIndex(), objs = App.doc.pages.reduce((s, p) => s + p.objects.length, 0);
-  return [['Version', `${APP_VERSION_NAME} · built ${APP_BUILD}`], ['Running as', window.likhiDesktop ? 'Windows app' : NATIVE ? 'Android app' : /^https?:/.test(location.protocol) ? 'Website' : 'Local file'],
+  return [['Version', `${APP_FULL} · built ${APP_BUILD}`], ['Running as', window.likhiDesktop ? 'Windows app' : NATIVE ? 'Android app' : /^https?:/.test(location.protocol) ? 'Website' : 'Local file'],
     ['Browser', navigator.userAgent.replace(/^Mozilla\/5\.0 /, '')], ['Screen', `${screen.width}×${screen.height} · window ${VW}×${VH} · pixel ratio ${DPR}`],
     ['Touch points', navigator.maxTouchPoints || 0], ['Inputs used', [...App.ptrTypes].join(', ') || '—'], ['Canvas', `${cvScene.width}×${cvScene.height}`],
     ['This board', `${App.doc.pages.length} pages · ${objs} objects · ${App.history.length} undo steps`], ['Saved boards', boards.length], ['Storage', storage],
@@ -4885,6 +5109,7 @@ const SND_STYLE = {
   hl:     { buf: 'soft', f: 1700, q: 0.7, k: 0.55, hp: 700 },    // broad highlighter swipe
   ink:    { buf: 'soft', f: 1100, q: 0.6, k: 0.55, hp: 300 },    // soft brushing
   bamboo: { buf: 'soft', f: 900,  q: 0.6, k: 0.6,  hp: 250 },
+  cbrush: { buf: 'soft', f: 800,  q: 0.55, k: 0.55, hp: 200 },
   chalk:  { buf: 'grit', f: 2600, q: 0.8, k: 1.15, hp: 900, squeak: true },
   tex:    { buf: 'soft', f: 2400, q: 0.8, k: 0.6,  hp: 900 },
   magic:  { buf: 'soft', f: 3000, q: 0.9, k: 0.6,  hp: 1200 }
@@ -5756,7 +5981,7 @@ function showLogin(prev, done) {
       <p class="gerr" role="alert"></p>
       <button class="gok" type="submit">Log in</button>
     </form>
-    <p class="gfoot">${APP_VERSION_NAME} · ${APP_CREDITS.by}</p></div>`;
+    <p class="gfoot">${APP_FULL} · ${APP_CREDITS.by}</p></div>`;
   document.body.appendChild(g);
   const P = $('#gPhone', g), C = $('#gCode', g), E = $('.gerr', g), B = $('.gok', g);
   [P, C].forEach(i => i.addEventListener('keydown', e => e.stopPropagation()));
@@ -5806,6 +6031,52 @@ async function logOut() {
   location.reload();
 }
 
+// ---- 08v-view.js ----
+// ===== 2.0.2: full-screen board and auto-hiding top bar =====
+// Full-screen board: the window goes full screen, the board fills it edge to edge, and the top bar hides
+// (a small tab shows or hides it again). The pen toolbar stays. Press the button again or Esc to leave.
+function toggleFocus(on) {
+  const b = document.body; on = on === undefined ? !b.classList.contains('focus') : on;
+  b.classList.toggle('focus', on); b.classList.toggle('bar-hidden', on); applyAutoHide(); barTab.innerHTML = icon(on ? 'ChevronDown' : 'ChevronUp', 18);
+  const de = document.documentElement;
+  try {
+    if (on && !document.fullscreenElement) (de.requestFullscreen || de.webkitRequestFullscreen || (() => {})).call(de);
+    if (!on && document.fullscreenElement) (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+  } catch (e) {}
+  const zf = $('#zFull'); if (zf) { zf.classList.toggle('on', on); zf.innerHTML = icon(on ? 'Shrink' : 'Expand', 20); zf.title = on ? 'Leave full-screen board' : 'Full-screen board'; }
+  closePops(); setTimeout(() => { resize(); resetView(); fitBars(); }, 80);
+}
+document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement && document.body.classList.contains('focus')) toggleFocus(false); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && document.body.classList.contains('focus')) toggleFocus(false); });
+
+// the little tab at the top-left that shows / hides the top bar
+const barTab = document.createElement('button');
+barTab.id = 'barTab'; barTab.className = 'float'; barTab.title = 'Show or hide the top bar'; barTab.setAttribute('aria-label', 'Show or hide the top bar');
+barTab.innerHTML = icon('ChevronDown', 18);
+document.body.appendChild(barTab);
+barTab.onclick = () => { const hidden = document.body.classList.toggle('bar-hidden'); barTab.innerHTML = icon(hidden ? 'ChevronDown' : 'ChevronUp', 18); if (!hidden) armAutoHide(); };
+
+// auto-hide: the bar slides away after a few seconds unused; reaching the top-left corner brings it back
+let hideTimer = 0;
+function armAutoHide() {
+  clearTimeout(hideTimer);
+  if (!App.settings.autoHideBar || document.body.classList.contains('focus') || App.overlay) return;
+  hideTimer = setTimeout(() => {
+    if ($('#brand').matches(':hover') || document.querySelector('.pop.show')) return armAutoHide();
+    document.body.classList.add('bar-hidden'); barTab.innerHTML = icon('ChevronDown', 18);
+  }, 3500);
+}
+function applyAutoHide() {
+  document.body.classList.toggle('autohide', !!App.settings.autoHideBar || document.body.classList.contains('focus'));
+  if (!App.settings.autoHideBar && !document.body.classList.contains('focus')) document.body.classList.remove('bar-hidden');
+  armAutoHide();
+}
+document.addEventListener('pointermove', e => {
+  if (!App.settings.autoHideBar || document.body.classList.contains('focus')) return;
+  if (e.clientY < 56 && e.clientX < 520 && e.pointerType !== 'touch') { if (document.body.classList.contains('bar-hidden')) { document.body.classList.remove('bar-hidden'); barTab.innerHTML = icon('ChevronUp', 18); } armAutoHide(); }
+}, { passive: true });
+document.addEventListener('pointerdown', e => { if (e.target.closest && e.target.closest('#brand')) armAutoHide(); }, true);
+
 // ---- 09-main.js ----
 // ===== Startup =====
 on('docchange', () => {
@@ -5816,9 +6087,11 @@ window.addEventListener('resize', () => { resize(); refreshZoombar(); if (openPo
 document.addEventListener('fullscreenchange', () => setTimeout(() => { resize(); refreshZoombar(); }, 50));
 document.addEventListener('keydown', e => {
   if (e.target.closest && e.target.closest('input,textarea,[contenteditable]')) return;
-  const mod = e.ctrlKey || e.metaKey, k = e.key.toLowerCase();
-  if (mod && k === 'z' && !e.shiftKey) { e.preventDefault(); undo(); }
-  else if (mod && (k === 'y' || (k === 'z' && e.shiftKey))) { e.preventDefault(); redo(); }
+  // e.code too: with a Bangla keyboard (Avro, Bijoy) on, the Z key doesn't type "z" but is still the Z key
+  const mod = e.ctrlKey || e.metaKey, k = e.key.toLowerCase(), isZ = k === 'z' || e.code === 'KeyZ', isY = k === 'y' || e.code === 'KeyY';
+  if (mod && (isZ || isY) && App.tx) finishActiveInput();       // mid-stroke or mid-erase: finish it first, then undo it
+  if (mod && isZ && !e.shiftKey) { e.preventDefault(); if (!e.repeat || App.history.length) undo(); }
+  else if (mod && (isY || (isZ && e.shiftKey))) { e.preventDefault(); redo(); }
   else if (k === 'escape') { closePops(); closePages(); }
 });
 window.addEventListener('beforeunload', () => { try { if (App.board.id && !App.overlay) saveBoardNow(true); } catch (e) {} });
@@ -5832,7 +6105,7 @@ async function start() {
   refreshPagebar(); refreshZoombar(); refreshDock(); invalidate(true);
   if (!App.overlay) checkNews(false);            // news and updates show straight away, on the dashboard too
 }
-window.Likhi = { App, checkNews, accessGate, accessValid, refreshSelbar, openColorPicker, penSoundStart, penSoundUpdate, penSoundStop, renameBoard, deleteBoard, restoreBoard, purgeTrash, BLACKBOARD, saveToFile, closeBoard, confirmLeave, isDirty, markSaved, openFile, choiceBox, openSettings, showDashboard, hideDashboard, createBoard, openBoardById, boardIndex, buildDocx, buildPptx, buildNotes, filesToPages, unzip, saveBoardNow, speedTest, buildPDF, renderPageCanvas, insertPdf, insertImages, boardData, openBoardFile, loadPdfJs, invalidate, handles, recognize, instHandles, lasersCount: () => lasers.length, undo, redo, setTool, goPage, addPage, setBg, view, toWorld, serializeDoc, loadDoc };
+window.Likhi = { App, preparePages, liveTipProbe, toggleInstrument, W2S, view, applySettings, resetView, toggleFocus, checkNews, accessGate, accessValid, refreshSelbar, openColorPicker, penSoundStart, penSoundUpdate, penSoundStop, renameBoard, deleteBoard, restoreBoard, purgeTrash, BLACKBOARD, saveToFile, closeBoard, confirmLeave, isDirty, markSaved, openFile, choiceBox, openSettings, showDashboard, hideDashboard, createBoard, openBoardById, boardIndex, buildDocx, buildPptx, buildNotes, filesToPages, unzip, saveBoardNow, speedTest, buildPDF, renderPageCanvas, insertPdf, insertImages, boardData, openBoardFile, loadPdfJs, invalidate, handles, recognize, instHandles, lasersCount: () => lasers.length, undo, redo, setTool, goPage, addPage, setBg, view, toWorld, serializeDoc, loadDoc };
 start();
 
 })();</script>
